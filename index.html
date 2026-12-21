@@ -47,6 +47,11 @@
   }
   main { max-width: 720px; margin: 0 auto; padding: 10px; }
   header { margin-bottom: 8px; }
+  .brand { display: flex; align-items: center; gap: 12px; margin: 0 0 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; }
+  .brand-mark { height: 40px; width: auto; flex: none; }
+  .brand-text { font-family: "Montserrat", "Avenir Next", "Helvetica Neue", Arial, sans-serif; line-height: 1.1; }
+  .brand-name { font-size: 1.7rem; font-weight: 800; color: var(--accent); letter-spacing: -.01em; }
+  .brand-sub { font-size: .6rem; letter-spacing: .22em; text-transform: uppercase; color: var(--salbei); margin-top: 3px; }
   .today { font-size: 1.35rem; font-weight: 700; color: var(--accent); line-height: 1.25; }
   .kw { color: var(--muted); font-size: .95rem; }
   section {
@@ -173,6 +178,18 @@
 <body>
 <main>
   <header>
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 708 599" role="img" aria-label="Sancho" xmlns="http://www.w3.org/2000/svg">
+        <rect x="0" y="0" width="145" height="425" rx="72.5" fill="#20535f"/>
+        <rect x="187" y="116" width="145" height="483" rx="72.5" fill="#d89925"/>
+        <rect x="375" y="0" width="145" height="425" rx="72.5" fill="#bdd5d6"/>
+        <rect x="563" y="116" width="145" height="483" rx="72.5" fill="#e3c8c2"/>
+      </svg>
+      <div class="brand-text">
+        <div class="brand-name">Sancho</div>
+        <div class="brand-sub">Arbeitszeiterfassung</div>
+      </div>
+    </div>
     <div class="today" id="today"></div>
     <div class="kw" id="kw"></div>
   </header>
