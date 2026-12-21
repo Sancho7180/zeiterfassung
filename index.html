@@ -128,6 +128,8 @@
     color: var(--gold);
     font-weight: 600;
   }
+  .row.checks { grid-template-columns: repeat(3, auto); justify-content: space-between; gap: 4px; }
+  .row.checks .check { font-size: .82rem; gap: 5px; white-space: nowrap; }
   .check { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: .9rem; color: var(--ink); }
   .check input { width: 20px; height: 20px; padding: 0; margin: 0; flex: none; accent-color: var(--accent); }
   .wochebox { position: relative; min-height: 110px; }
@@ -177,9 +179,10 @@
       <label for="datum">Datum</label>
       <input id="datum" type="date">
     </div>
-    <div class="row">
-      <label class="check"><input type="checkbox" id="cUrlaub"> Urlaub (8 Std)</label>
-      <label class="check"><input type="checkbox" id="cKrank"> Krank (8 Std)</label>
+    <div class="row checks">
+      <label class="check"><input type="checkbox" id="cUrlaub"> Urlaub (8)</label>
+      <label class="check"><input type="checkbox" id="cFeiertag"> Feiertag (0)</label>
+      <label class="check"><input type="checkbox" id="cKrank"> Krank (8)</label>
     </div>
     <div class="row">
       <div>
@@ -313,22 +316,40 @@
     return r > 0 ? r : 0;
   }
   var UKEY = "zeiterfassung.urlaub.v1";
+  var URLAUB_JAHR = 30;   // Urlaubstage pro Jahr
+  var URLAUB_START = 6;   // Resturlaub beim ersten Start
   function loadUrlaub() {
+    var jahr = new Date().getFullYear();
+    var o = null;
+    try { o = JSON.parse(localStorage.getItem(UKEY)); } catch (e) {}
+    if (!o || typeof o.rest !== "number" || !isFinite(o.rest)) {
+      saveUrlaub(URLAUB_START, jahr);
+      return URLAUB_START;
+    }
+    var j = (typeof o.jahr === "number" && isFinite(o.jahr)) ? o.jahr : jahr;
+    if (j < jahr) {
+      var neu = round2(o.rest + URLAUB_JAHR * (jahr - j));
+      saveUrlaub(neu, jahr);
+      return neu;
+    }
+    if (o.jahr !== j) saveUrlaub(o.rest, j);
+    return o.rest;
+  }
+  function saveUrlaub(n, jahr) {
+    try {
+      if (n === null) { localStorage.removeItem(UKEY); return; }
+      localStorage.setItem(UKEY, JSON.stringify({ rest: n, jahr: jahr || new Date().getFullYear() }));
+    } catch (e) {}
+  }
+  function urlaubJahr() {
     try {
       var o = JSON.parse(localStorage.getItem(UKEY));
-      return (o && typeof o.rest === "number" && isFinite(o.rest)) ? o.rest : null;
-    } catch (e) { return null; }
-  }
-  function saveUrlaub(n) {
-    try {
-      if (n === null) localStorage.removeItem(UKEY);
-      else localStorage.setItem(UKEY, JSON.stringify({ rest: n }));
-    } catch (e) {}
+      return (o && typeof o.jahr === "number") ? o.jahr : new Date().getFullYear();
+    } catch (e) { return new Date().getFullYear(); }
   }
   function adjustUrlaub(delta) {
     var r = loadUrlaub();
-    if (r === null) return;
-    saveUrlaub(round2(r + delta));
+    saveUrlaub(round2(r + delta), urlaubJahr());
   }
   var WKEY = "zeiterfassung.wochen.v1";
   function loadWeeks() {
@@ -413,6 +434,7 @@
   var elZeitInfo = document.getElementById("zeitInfo");
   var elZeitDel = document.getElementById("zeitDel");
   var cUrlaub = document.getElementById("cUrlaub");
+  var cFeiertag = document.getElementById("cFeiertag");
   var cKrank = document.getElementById("cKrank");
   var elUrlaub = document.getElementById("urlaub");
   var elUrlaubInfo = document.getElementById("urlaubInfo");
@@ -479,6 +501,7 @@
     var info = isoWeek(days[0]);
     elInfo.textContent = "KW " + info.week + " · " + fmtShort(days[0]) + " – " + fmtShort(days[4]) + days[4].getFullYear() + " · Tippe auf einen Tag, um ihn zu öffnen";
 
+    var feiertage = holidaySet();
     var rows = {}, order = [], dayTotals = [0, 0, 0, 0, 0], grand = 0, bookedBy = {};
     list.forEach(function (e) {
       var idx = keys.indexOf(e.date);
@@ -516,7 +539,7 @@
       h += "<tr><td>" + esc(a) + "</td>";
       rows[a].forEach(function (v, i) {
         sum += v;
-        h += '<td class="' + (keys[i] === todayKey ? "hl" : "") + '">' + (v ? fmt(v) : "–") + "</td>";
+        h += '<td class="' + (keys[i] === todayKey ? "hl" : "") + '">' + (v ? fmt(v) : (a === "Feiertag" && feiertage[keys[i]] ? "frei" : "–")) + "</td>";
       });
       h += "<td><strong>" + fmt(sum) + "</strong></td></tr>";
     });
@@ -556,9 +579,14 @@
     if (d <= 0) return null;
     return Math.max(0, d - Math.round(PAUSE * 60));
   }
+  function holidaySet() {
+    var h = {};
+    load().forEach(function (e) { if (e.typ === "feiertag") h[e.date] = true; });
+    return h;
+  }
   function saldoFor(target, cfg) {
     if (target < cfg.startDate) return null;
-    var specials = {};
+    var specials = {}, feiertage = holidaySet();
     load().forEach(function (e) {
       if (e.typ) { specials[e.date] = (specials[e.date] || 0) + Math.round(e.stunden * 60); }
     });
@@ -568,7 +596,7 @@
     for (var guard = 0; guard < 20000; guard++) {
       var key = dayKey(d);
       var wd = d.getDay();
-      var soll = (wd >= 1 && wd <= 5) ? SOLL : 0;
+      var soll = (wd >= 1 && wd <= 5 && !feiertage[key]) ? SOLL : 0;
       var ov = cfg.overrides && Object.prototype.hasOwnProperty.call(cfg.overrides, key);
       var anfang = ov ? Math.round(cfg.overrides[key] * 60) : bal - soll * 60;
       var wm = workMinutes(times[key]);
@@ -600,7 +628,7 @@
       return;
     }
     elKInfo.textContent = fmtDay(parseKey(selected)) +
-      (r.soll ? " \u00b7 Soll " + SOLL + " Std" : " \u00b7 Wochenende, kein Soll") +
+      (r.soll ? " \u00b7 Soll " + SOLL + " Std" : (holidaySet()[selected] ? " \u00b7 Feiertag, kein Soll" : " \u00b7 Wochenende, kein Soll")) +
       (r.overridden ? " \u00b7 manuell angepasst" : "") +
       (r.viaZeiten ? " \u00b7 aus Beginn/Ende berechnet" : (r.special ? "" : " \u00b7 ohne Beginn/Ende keine Gutschrift"));
   }
@@ -627,7 +655,7 @@
       cfg.startSaldo = 0;
     } else if (selected < cfg.startDate) {
       var od = parseKey(cfg.startDate).getDay();
-      var oldSoll = (od >= 1 && od <= 5) ? SOLL : 0;
+      var oldSoll = (od >= 1 && od <= 5 && !holidaySet()[cfg.startDate]) ? SOLL : 0;
       if (!Object.prototype.hasOwnProperty.call(cfg.overrides, cfg.startDate)) {
         cfg.overrides[cfg.startDate] = cleanH(cfg.startSaldo - oldSoll);
       }
@@ -643,9 +671,7 @@
   function renderUrlaub() {
     var r = loadUrlaub();
     if (document.activeElement !== elUrlaub) elUrlaub.value = r === null ? "" : restStr(r);
-    elUrlaubInfo.textContent = r === null
-      ? "Resturlaub eintragen, dann verringert er sich bei jedem Urlaubs-Eintrag automatisch um 1 Tag."
-      : "";
+    elUrlaubInfo.textContent = "Jeder Urlaubs-Eintrag zieht 1 Tag ab. Am 1. Januar kommen " + URLAUB_JAHR + " Tage dazu.";
   }
 
   function renderZeiten(force) {
@@ -697,8 +723,9 @@
     }
   }
 
+  var TYP_NAME = { urlaub: "Urlaub", feiertag: "Feiertag", krank: "Krank" };
   function currentTyp() {
-    return cUrlaub.checked ? "urlaub" : (cKrank.checked ? "krank" : null);
+    return cUrlaub.checked ? "urlaub" : (cFeiertag.checked ? "feiertag" : (cKrank.checked ? "krank" : null));
   }
   function updateTypUI(prevSpecial) {
     var typ = currentTyp();
@@ -707,8 +734,8 @@
     zeitEl.disabled = special;
     modusBtn.disabled = special;
     if (special) {
-      auftragEl.value = typ === "urlaub" ? "Urlaub" : "Krank";
-      zeitEl.value = String(SOLL).replace(".", ",") + ",00";
+      auftragEl.value = TYP_NAME[typ];
+      zeitEl.value = typ === "feiertag" ? "0,00" : String(SOLL).replace(".", ",") + ",00";
     } else if (prevSpecial) {
       auftragEl.value = "";
       zeitEl.value = "";
@@ -718,6 +745,7 @@
   function resetForm() {
     editingId = null;
     cUrlaub.checked = false;
+    cFeiertag.checked = false;
     cKrank.checked = false;
     updateTypUI(false);
     auftragEl.value = "";
@@ -735,6 +763,7 @@
     auftragEl.value = entry.auftrag;
     zeitEl.value = String(entry.stunden).replace(".", ",");
     cUrlaub.checked = entry.typ === "urlaub";
+    cFeiertag.checked = entry.typ === "feiertag";
     cKrank.checked = entry.typ === "krank";
     if (!entry.typ) {
       zahlenModus = /^\d+$/.test(entry.auftrag);
@@ -756,11 +785,11 @@
     if (typ) {
       var wdTag = parseKey(datum).getDay();
       if (wdTag === 0 || wdTag === 6) {
-        elFehler.textContent = "Urlaub und Krank können nur an Werktagen (Mo–Fr) eingetragen werden.";
+        elFehler.textContent = "Urlaub, Feiertag und Krank können nur an Werktagen (Mo–Fr) eingetragen werden.";
         return;
       }
-      a = typ === "urlaub" ? "Urlaub" : "Krank";
-      z = SOLL;
+      a = TYP_NAME[typ];
+      z = typ === "feiertag" ? 0 : SOLL;
     } else {
       a = auftragEl.value.trim();
       z = parseZeit(zeitEl.value);
@@ -771,7 +800,7 @@
     var list = load();
     if (typ) {
       var dupe = list.some(function (x) { return x.date === datum && x.typ && x.id !== editingId; });
-      if (dupe) { elFehler.textContent = "Für diesen Tag ist bereits Urlaub oder Krank eingetragen."; return; }
+      if (dupe) { elFehler.textContent = "Für diesen Tag ist bereits Urlaub, Feiertag oder Krank eingetragen."; return; }
     }
     var found = false;
     var oldTyp = null;
@@ -799,15 +828,12 @@
     if (!typ) auftragEl.focus();
   });
 
-  cUrlaub.addEventListener("change", function () {
-    var was = auftragEl.disabled;
-    if (cUrlaub.checked) cKrank.checked = false;
-    updateTypUI(was);
-  });
-  cKrank.addEventListener("change", function () {
-    var was = auftragEl.disabled;
-    if (cKrank.checked) cUrlaub.checked = false;
-    updateTypUI(was);
+  [cUrlaub, cFeiertag, cKrank].forEach(function (c) {
+    c.addEventListener("change", function () {
+      var was = auftragEl.disabled;
+      if (c.checked) [cUrlaub, cFeiertag, cKrank].forEach(function (o) { if (o !== c) o.checked = false; });
+      updateTypUI(was);
+    });
   });
 
   abbrechenBtn.addEventListener("click", function () { resetForm(); });
@@ -918,7 +944,7 @@
   elUrlaub.addEventListener("change", function () {
     var t = elUrlaub.value.trim();
     if (t === "") {
-      saveUrlaub(null);
+      saveUrlaub(null); // leeren: zurück auf den Startwert
     } else {
       var v = parseZeit(t);
       if (isNaN(v)) {
@@ -926,7 +952,7 @@
         elUrlaubInfo.textContent = "Bitte die Urlaubstage als Zahl eingeben, z. B. 24 oder 12,5.";
         return;
       }
-      saveUrlaub(round2(v));
+      saveUrlaub(round2(v), new Date().getFullYear());
     }
     renderUrlaub();
   });
@@ -948,7 +974,8 @@
       wochen: loadWeeks(),
       konto: loadKonto(),
       zeiten: loadZeiten(),
-      urlaubRest: loadUrlaub()
+      urlaubRest: loadUrlaub(),
+      urlaubJahr: urlaubJahr()
     };
   }
 
@@ -987,7 +1014,7 @@
     var seen = {}, out = [], skipped = 0;
     o.eintraege.forEach(function (x) {
       var st = x ? Number(x.stunden) : NaN;
-      if (!x || !isKey(x.date) || typeof x.auftrag !== "string" || !x.auftrag.trim() || !isFinite(st) || st <= 0 || st > 24) {
+      if (!x || !isKey(x.date) || typeof x.auftrag !== "string" || !x.auftrag.trim() || !isFinite(st) || st < 0 || st > 24 || (st === 0 && x.typ !== "feiertag")) {
         skipped++;
         return;
       }
@@ -996,7 +1023,7 @@
         : Date.now() + "-" + Math.floor(Math.random() * 1000000);
       seen[id] = true;
       var e = { id: id, date: x.date, auftrag: x.auftrag.trim().slice(0, 40), stunden: round2(st) };
-      if (x.typ === "urlaub" || x.typ === "krank") e.typ = x.typ;
+      if (x.typ === "urlaub" || x.typ === "krank" || x.typ === "feiertag") e.typ = x.typ;
       out.push(e);
     });
     var wochen = {};
@@ -1025,7 +1052,8 @@
       });
     }
     var ur = (typeof o.urlaubRest === "number" && isFinite(o.urlaubRest)) ? round2(o.urlaubRest) : null;
-    return { eintraege: out, skipped: skipped, wochen: wochen, konto: konto, zeiten: zeiten, urlaubRest: ur };
+    var uj = (Number.isInteger(o.urlaubJahr) && o.urlaubJahr >= 2000 && o.urlaubJahr <= 2200) ? o.urlaubJahr : new Date().getFullYear();
+    return { eintraege: out, skipped: skipped, wochen: wochen, konto: konto, zeiten: zeiten, urlaubRest: ur, urlaubJahr: uj };
   }
 
   importBtn.addEventListener("click", function () {
@@ -1053,7 +1081,7 @@
       saveWeeks(data.wochen);
       if (data.konto) { saveKonto(data.konto); } else { try { localStorage.removeItem(CKEY); } catch (e) {} }
       saveZeiten(data.zeiten);
-      saveUrlaub(data.urlaubRest);
+      saveUrlaub(data.urlaubRest, data.urlaubJahr);
       resetForm();
       selected = today();
       renderAll();
