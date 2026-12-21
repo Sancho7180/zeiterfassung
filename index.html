@@ -202,7 +202,7 @@
     </div>
     <div class="row checks">
       <label class="check"><input type="checkbox" id="cUrlaub"> Urlaub (8)</label>
-      <label class="check"><input type="checkbox" id="cFeiertag"> Feiertag (0)</label>
+      <label class="check"><input type="checkbox" id="cGleittag"> Gleittag (−8)</label>
       <label class="check"><input type="checkbox" id="cKrank"> Krank (8)</label>
     </div>
     <div class="row">
@@ -455,7 +455,7 @@
   var elZeitInfo = document.getElementById("zeitInfo");
   var elZeitDel = document.getElementById("zeitDel");
   var cUrlaub = document.getElementById("cUrlaub");
-  var cFeiertag = document.getElementById("cFeiertag");
+  var cGleittag = document.getElementById("cGleittag");
   var cKrank = document.getElementById("cKrank");
   var elUrlaub = document.getElementById("urlaub");
   var elUrlaubInfo = document.getElementById("urlaubInfo");
@@ -525,6 +525,8 @@
     elInfo.textContent = "KW " + info.week + " · " + fmtShort(days[0]) + " – " + fmtShort(days[4]) + days[4].getFullYear() + " · Tippe auf einen Tag, um ihn zu öffnen";
 
     var isHol = holidayCheck();
+    var gleit = {};
+    list.forEach(function (e) { if (e.typ === "gleittag") gleit[e.date] = true; });
     var rows = {}, order = [], dayTotals = [0, 0, 0, 0, 0], grand = 0, bookedBy = {};
     list.forEach(function (e) {
       var idx = keys.indexOf(e.date);
@@ -565,7 +567,7 @@
       h += "<tr><td>" + esc(a) + "</td>";
       rows[a].forEach(function (v, i) {
         sum += v;
-        h += '<td class="' + (keys[i] === todayKey ? "hl" : "") + '">' + (v ? fmt(v) : (a === "Feiertag" && isHol(keys[i]) ? "frei" : "–")) + "</td>";
+        h += '<td class="' + (keys[i] === todayKey ? "hl" : "") + '">' + (v ? fmt(v) : ((a === "Feiertag" && isHol(keys[i])) || (a === "Gleittag" && gleit[keys[i]]) ? "frei" : "–")) + "</td>";
       });
       h += "<td><strong>" + fmt(sum) + "</strong></td></tr>";
     });
@@ -794,9 +796,9 @@
     }
   }
 
-  var TYP_NAME = { urlaub: "Urlaub", feiertag: "Feiertag", krank: "Krank" };
+  var TYP_NAME = { urlaub: "Urlaub", gleittag: "Gleittag", krank: "Krank" };
   function currentTyp() {
-    return cUrlaub.checked ? "urlaub" : (cFeiertag.checked ? "feiertag" : (cKrank.checked ? "krank" : null));
+    return cUrlaub.checked ? "urlaub" : (cGleittag.checked ? "gleittag" : (cKrank.checked ? "krank" : null));
   }
   function updateTypUI(prevSpecial) {
     var typ = currentTyp();
@@ -806,7 +808,7 @@
     modusBtn.disabled = special;
     if (special) {
       auftragEl.value = TYP_NAME[typ];
-      zeitEl.value = typ === "feiertag" ? "0,00" : String(SOLL).replace(".", ",") + ",00";
+      zeitEl.value = typ === "gleittag" ? "0,00" : String(SOLL).replace(".", ",") + ",00";
     } else if (prevSpecial) {
       auftragEl.value = "";
       zeitEl.value = "";
@@ -816,7 +818,7 @@
   function resetForm() {
     editingId = null;
     cUrlaub.checked = false;
-    cFeiertag.checked = false;
+    cGleittag.checked = false;
     cKrank.checked = false;
     updateTypUI(false);
     auftragEl.value = "";
@@ -834,7 +836,7 @@
     auftragEl.value = entry.auftrag;
     zeitEl.value = String(entry.stunden).replace(".", ",");
     cUrlaub.checked = entry.typ === "urlaub";
-    cFeiertag.checked = entry.typ === "feiertag";
+    cGleittag.checked = entry.typ === "gleittag";
     cKrank.checked = entry.typ === "krank";
     if (!entry.typ) {
       zahlenModus = /^\d+$/.test(entry.auftrag);
@@ -856,16 +858,16 @@
     if (typ) {
       var wdTag = parseKey(datum).getDay();
       if (wdTag === 0 || wdTag === 6) {
-        elFehler.textContent = "Urlaub, Feiertag und Krank können nur an Werktagen (Mo–Fr) eingetragen werden.";
+        elFehler.textContent = "Urlaub, Gleittag und Krank können nur an Werktagen (Mo–Fr) eingetragen werden.";
         return;
       }
       var hol = autoHoliday(datum);
-      if (hol && typ !== "feiertag") {
-        elFehler.textContent = "Am " + hol + " ist ohnehin frei, hier ist kein Urlaub oder Krank nötig.";
+      if (hol) {
+        elFehler.textContent = "Am " + hol + " ist ohnehin frei, hier ist kein Urlaub, Gleittag oder Krank nötig.";
         return;
       }
       a = TYP_NAME[typ];
-      z = typ === "feiertag" ? 0 : SOLL;
+      z = typ === "gleittag" ? 0 : SOLL;
     } else {
       a = auftragEl.value.trim();
       z = parseZeit(zeitEl.value);
@@ -876,7 +878,7 @@
     var list = load();
     if (typ) {
       var dupe = list.some(function (x) { return x.date === datum && x.typ && x.id !== editingId; });
-      if (dupe) { elFehler.textContent = "Für diesen Tag ist bereits Urlaub, Feiertag oder Krank eingetragen."; return; }
+      if (dupe) { elFehler.textContent = "Für diesen Tag ist bereits Urlaub, Gleittag oder Krank eingetragen."; return; }
     }
     var found = false;
     var oldTyp = null;
@@ -904,10 +906,10 @@
     if (!typ) auftragEl.focus();
   });
 
-  [cUrlaub, cFeiertag, cKrank].forEach(function (c) {
+  [cUrlaub, cGleittag, cKrank].forEach(function (c) {
     c.addEventListener("change", function () {
       var was = auftragEl.disabled;
-      if (c.checked) [cUrlaub, cFeiertag, cKrank].forEach(function (o) { if (o !== c) o.checked = false; });
+      if (c.checked) [cUrlaub, cGleittag, cKrank].forEach(function (o) { if (o !== c) o.checked = false; });
       updateTypUI(was);
     });
   });
@@ -1090,7 +1092,7 @@
     var seen = {}, out = [], skipped = 0;
     o.eintraege.forEach(function (x) {
       var st = x ? Number(x.stunden) : NaN;
-      if (!x || !isKey(x.date) || typeof x.auftrag !== "string" || !x.auftrag.trim() || !isFinite(st) || st < 0 || st > 24 || (st === 0 && x.typ !== "feiertag")) {
+      if (!x || !isKey(x.date) || typeof x.auftrag !== "string" || !x.auftrag.trim() || !isFinite(st) || st < 0 || st > 24 || (st === 0 && x.typ !== "feiertag" && x.typ !== "gleittag")) {
         skipped++;
         return;
       }
@@ -1099,7 +1101,7 @@
         : Date.now() + "-" + Math.floor(Math.random() * 1000000);
       seen[id] = true;
       var e = { id: id, date: x.date, auftrag: x.auftrag.trim().slice(0, 40), stunden: round2(st) };
-      if (x.typ === "urlaub" || x.typ === "krank" || x.typ === "feiertag") e.typ = x.typ;
+      if (x.typ === "urlaub" || x.typ === "krank" || x.typ === "feiertag" || x.typ === "gleittag") e.typ = x.typ;
       out.push(e);
     });
     var wochen = {};
